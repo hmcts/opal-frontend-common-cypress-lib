@@ -1,0 +1,13 @@
+# Testers own the repository by default.
+* @hmcts/opal-testers
+
+# Admins own GitHub configuration, publishing, and build tooling.
+/.github/** @hmcts/opal-admins
+/.yarnrc.yml @hmcts/opal-admins
+/tsconfig.json @hmcts/opal-admins
+/tsconfig.build.json @hmcts/opal-admins
+/scripts/** @hmcts/opal-admins
+
+# Root dependency files still require the general approvals and checks.
+/package.json
+/yarn.lock
