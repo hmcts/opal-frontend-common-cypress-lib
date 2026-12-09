@@ -33,7 +33,7 @@ All binaries run from `process.cwd()`, so they scan and write against the consum
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) v20 or later
+- [Node.js](https://nodejs.org/) 22.12 or later within 22.x, 24.x, or 26 and later for local development
 - [Yarn](https://yarnpkg.com/) v4.x (Berry)
 
 ### Install Dependencies
@@ -43,6 +43,8 @@ yarn
 ```
 
 ## Install In A Consumer Repository
+
+Consumer repositories can use Node.js 20 or later.
 
 ```bash
 yarn add --dev @hmcts/opal-frontend-common-cypress
