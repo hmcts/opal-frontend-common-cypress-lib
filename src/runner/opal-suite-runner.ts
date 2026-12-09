@@ -236,7 +236,7 @@ function buildSuiteConfig(options: { browser: string; mode: 'opal' | 'legacy'; s
     screenshotsFolder,
     specPattern,
     suite,
-    threads: suite === 'smoke' ? 2 : 3,
+    threads: suite === 'smoke' ? 2 : 4,
     weightsJson:
       suite === 'smoke'
         ? 'cypress/parallel/weights/smoke-parallel-weights.json'
