@@ -25,6 +25,34 @@ function cleanupRoots(): void {
 afterEach(cleanupRoots);
 
 describe('unused step detection', () => {
+  it('matches hyphenated steps and treats regex metacharacters in string definitions literally', () => {
+    const root = createTempProjectRoot('opal-cypress-unused-steps-');
+    roots.push(root);
+
+    const file = 'cypress/support/step_definitions/penalties.steps.ts';
+    writeProjectFile(
+      root,
+      file,
+      [
+        'Given("a published non-vehicle fixed penalty account exists:", () => {});',
+        'Then("the balance (GBP) is £10.00", () => {});',
+        'Then("the reference is FP.123", () => {});',
+      ].join('\n'),
+    );
+    writeProjectFile(
+      root,
+      'cypress/e2e/penalties.feature',
+      [
+        'Scenario: View a fixed penalty',
+        '  Given a published non-vehicle fixed penalty account exists:',
+        '  Then the balance (GBP) is £10.00',
+        '  And the reference is FPX123',
+      ].join('\n'),
+    );
+
+    expect(findUnusedSteps({}, root).unusedSteps).toEqual([{ file, line: 3, source: 'the reference is FP.123' }]);
+  });
+
   it('matches string and regex step definitions and honours excluded paths', () => {
     const root = createTempProjectRoot('opal-cypress-unused-steps-');
     roots.push(root);

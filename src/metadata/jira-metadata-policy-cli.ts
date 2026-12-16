@@ -115,6 +115,7 @@ function printJiraMetadataSuccess(testCount: number): void {
   console.log(
     'Component tests include @JIRA-EPIC and either @JIRA-STORY or @JIRA-DEFECT. Functional E2E tests include @JIRA-EPIC and at least one of @JIRA-STORY, @JIRA-NFR, or @JIRA-DEFECT.',
   );
+  console.log('All Jira tags have valid keys such as PO-1234.');
 }
 
 /**
@@ -126,7 +127,7 @@ function printJiraMetadataSuccess(testCount: number): void {
  */
 function printJiraMetadataFailures(failures: JiraMetadataFailure[], testCount: number): void {
   console.error(
-    `FAIL: ${failures.length} of ${testCount} covered component/functional E2E tests are missing required Jira metadata.`,
+    `FAIL: ${failures.length} of ${testCount} covered component/functional E2E tests have missing or invalid Jira metadata.`,
   );
 
   for (const failure of failures.sort((left, right) => {
@@ -136,7 +137,14 @@ function printJiraMetadataFailures(failures: JiraMetadataFailure[], testCount: n
 
     return left.line - right.line;
   })) {
-    console.error(`- ${failure.filePath}:${failure.line} [${failure.kind}] ${failure.title} | missing ${failure.missing.join(', ')}`);
+    const details: string[] = [];
+    if (failure.missing.length > 0) {
+      details.push(`missing ${failure.missing.join(', ')}`);
+    }
+    if (failure.invalid.length > 0) {
+      details.push(`invalid ${failure.invalid.join(', ')}`);
+    }
+    console.error(`- ${failure.filePath}:${failure.line} [${failure.kind}] ${failure.title} | ${details.join(' | ')}`);
   }
 }
 

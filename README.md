@@ -235,6 +235,11 @@ selector are rewritten together so an inherited alias cannot bypass the exclusio
 
 ## Metadata Tags
 
+`opal-cypress-check-new-tests-jira-metadata` requires an `@JIRA-EPIC` and either an `@JIRA-STORY` or an `@JIRA-DEFECT` on each component test. Functional scenarios can also use an `@JIRA-NFR` alongside the epic.
+Every value on these four tags must match `^[A-Z][A-Z0-9]+-\d+$`, including inherited and additional tags.
+For example, `@JIRA-EPIC:PO-1234 @JIRA-STORY:PO-5678` satisfies the policy.
+The command exits with status 1 for missing requirements or invalid keys. It lists both separately for each affected test, with its file, line and title. Use `--json` for structured output.
+
 Metadata checks support Jira epic tags in feature files and Cypress specs:
 
 ```gherkin

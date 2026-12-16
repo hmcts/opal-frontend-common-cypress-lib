@@ -195,7 +195,7 @@ function buildRegexStepMatcher(source: string, flags: string): RegExp {
  * @returns The escaped text.
  */
 function escapeForRegExp(value: string): string {
-  return value.replace(/[-/\\^$*+?.()|[\]{}]/gu, '\\$&');
+  return value.replace(/[/\\^$*+?.()|[\]{}]/gu, '\\$&');
 }
 
 /**
