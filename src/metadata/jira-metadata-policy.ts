@@ -18,6 +18,7 @@ const JIRA_DEFECT_PREFIX = '@JIRA-DEFECT:';
 const JIRA_EPIC_PREFIX = '@JIRA-EPIC:';
 const JIRA_NFR_PREFIX = '@JIRA-NFR:';
 const JIRA_STORY_PREFIX = '@JIRA-STORY:';
+const JIRA_KEY_VALUE_REGEX = /^[A-Z][A-Z0-9]+-\d+$/u;
 const SCENARIO_KEYWORDS = ['Scenario Outline:', 'Scenario:', 'Example:'] as const;
 
 /**
@@ -53,6 +54,7 @@ export interface JiraMetadataTestUnit {
  * A parsed test unit plus the Jira metadata requirements it failed to satisfy.
  */
 export interface JiraMetadataFailure extends JiraMetadataTestUnit {
+  invalid: string[];
   missing: string[];
 }
 
@@ -104,7 +106,7 @@ export function resolveJiraMetadataPolicyOptions(
 }
 
 /**
- * Validates every covered test unit and reports which Jira metadata tags are missing.
+ * Validates every covered test unit and reports missing or invalid Jira metadata.
  *
  * @param options - Partial policy options supplied by the caller.
  * @param cwd - Base directory used to resolve configured roots.
@@ -127,10 +129,10 @@ export function validateJiraMetadataPolicy(
     tests.push(...units);
 
     for (const unit of units) {
-      const missing = validateTestUnit(unit);
+      const failure = validateTestUnit(unit);
 
-      if (missing.length > 0) {
-        failures.push({ ...unit, missing });
+      if (failure) {
+        failures.push(failure);
       }
     }
   }
@@ -158,12 +160,12 @@ export function getCoveredJiraMetadataTestFiles(
 }
 
 /**
- * Computes which required Jira metadata tags are missing from a single test unit.
+ * Checks required tag presence and the complete key of every Jira tag in scope.
  *
  * @param unit - Parsed test unit to validate.
- * @returns The list of missing tag requirements for the unit.
+ * @returns The missing requirements and malformed tags, or `null` when the test passes.
  */
-function validateTestUnit(unit: JiraMetadataTestUnit): string[] {
+function validateTestUnit(unit: JiraMetadataTestUnit): JiraMetadataFailure | null {
   const missing: string[] = [];
 
   if (unit.kind === 'component' && unit.stories.length === 0 && unit.defects.length === 0) {
@@ -178,7 +180,11 @@ function validateTestUnit(unit: JiraMetadataTestUnit): string[] {
     missing.push('@JIRA-EPIC');
   }
 
-  return missing;
+  const invalid = [...unit.defects, ...unit.epics, ...unit.nfrs, ...unit.stories].filter(
+    (tag) => !JIRA_KEY_VALUE_REGEX.test(tag.slice(tag.indexOf(':') + 1)),
+  );
+
+  return missing.length > 0 || invalid.length > 0 ? { ...unit, invalid, missing } : null;
 }
 
 /**

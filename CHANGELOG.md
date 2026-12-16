@@ -2,7 +2,16 @@
 
 All notable changes to this package will be documented in this file.
 
-## [Unreleased]
+## [0.0.7]
+
+- Match hyphenated Cucumber steps without triggering a Unicode regular expression error.
+- Reject malformed Epic, Story, Defect and NFR keys and report invalid tags separately from missing requirements.
+- Build the component report after Cypress failures and preserve the Cypress exit code. If Cypress passes, return the report builder's exit code.
+
+## [0.0.6] - 2026-12-09
+
+- Increase the default parallel worker count for functional tests from three to four. Smoke tests still use two workers and component tests use three.
+- Update development tooling to Yarn 4.19.0, Vite 8 and Vitest 5, and run CI on Node.js 26. Consumers can still use Node.js 20 or later.
 
 ## [0.0.5] - 2026-10-26
 

@@ -340,7 +340,8 @@ function executeSuite(suite: string, options: OpalRunnerOptions, cwd: string, ba
   }
 
   if (config.isComponent) {
-    return testExitCode || buildComponentReport(browser, cwd, env, options.dryRun) || 0;
+    const componentReportExitCode = buildComponentReport(browser, cwd, env, options.dryRun);
+    return testExitCode || componentReportExitCode || 0;
   }
 
   const { hasNdjson, hasXml } = getSuiteArtifacts(config, cwd);
