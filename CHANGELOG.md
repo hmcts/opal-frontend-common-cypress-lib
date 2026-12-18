@@ -2,6 +2,10 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+- Support preselected feature files and a dedicated weights file for parallel E2E runs. These runs verify worker reports and use an isolated reporter configuration.
+
 ## [0.0.7]
 
 - Match hyphenated Cucumber steps without triggering a Unicode regular expression error.
