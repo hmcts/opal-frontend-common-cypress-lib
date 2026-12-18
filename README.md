@@ -161,6 +161,22 @@ Parallel mode delegates to the consumer repository's `cypress-parallel` install:
 opal-cypress-runner functional --parallel --threads 4 --script cypress:run --specs-dir cypress/e2e
 ```
 
+Applications that select an exact list of feature files can give their parallel run a dedicated timing cache:
+
+```ts
+import { runOpalSuite } from '@hmcts/opal-frontend-common-cypress';
+
+const exitCode = runOpalSuite(['functional', '--parallel'], process.cwd(), process.env, {
+  specs: ['cypress/e2e/first.feature', 'cypress/e2e/second.feature'],
+  weightsFile: 'cypress/parallel/weights/selected-weights.json',
+});
+```
+
+Supply unique, concrete paths after applying the application's test selection. The runner clears the selected
+suite's output and scheduler results before starting workers. Keep the weights file outside those directories.
+The runner checks that every selected spec records a result and expects one JUnit file per spec and one Cucumber
+shard per worker. Report merging uses the standard suite paths.
+
 ## Extended tests
 
 Mark functional scenarios and component tests with `@extendedTest`, keeping existing Jira and release tags.

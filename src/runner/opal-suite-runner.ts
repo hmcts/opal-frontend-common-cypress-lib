@@ -18,6 +18,12 @@ interface OpalRunnerOptions {
   tags: boolean;
 }
 
+/** A complete list of preselected feature files for a parallel smoke or functional run. */
+export interface ParallelE2eSelection {
+  specs: readonly string[];
+  weightsFile: string;
+}
+
 interface SuiteConfig {
   browser: string;
   combinedXmlCopyPath: string;
@@ -135,8 +141,17 @@ export function parseOpalRunnerArgs(argv: string[]): OpalRunnerOptions {
   return options;
 }
 
-export function runOpalSuite(argv = process.argv.slice(2), cwd = process.cwd(), baseEnv = process.env): number {
+export function runOpalSuite(
+  argv = process.argv.slice(2),
+  cwd = process.cwd(),
+  baseEnv = process.env,
+  selection?: ParallelE2eSelection,
+): number {
   const options = parseOpalRunnerArgs(argv);
+
+  if (selection) {
+    validateParallelE2eSelection(options, selection);
+  }
 
   if (!options.suite) {
     throw new Error('A suite is required: component, smoke, functional, or fullfunctional');
@@ -150,7 +165,26 @@ export function runOpalSuite(argv = process.argv.slice(2), cwd = process.cwd(), 
     throw new Error(`Unsupported suite requested: ${options.suite}`);
   }
 
-  return executeSuite(options.suite, options, cwd, baseEnv);
+  return executeSuite(options.suite, options, cwd, baseEnv, selection);
+}
+
+function validateParallelE2eSelection(options: OpalRunnerOptions, selection: ParallelE2eSelection): void {
+  if (!['smoke', 'functional'].includes(options.suite) || options.parallel === false) {
+    throw new Error('Preselected feature files require a parallel smoke or functional run.');
+  }
+  if (hasOption(options.passthroughArgs, '--spec')) {
+    throw new Error('Pass preselected feature files or --spec, not both.');
+  }
+  if (
+    !selection.specs.length ||
+    selection.specs.some((spec) => !spec.trim()) ||
+    new Set(selection.specs).size !== selection.specs.length
+  ) {
+    throw new Error('Preselected feature files must be a non-empty list of unique paths.');
+  }
+  if (!selection.weightsFile.trim()) {
+    throw new Error('Preselected feature files require a weights file path.');
+  }
 }
 
 function applyRunnerEnv(env: NodeJS.ProcessEnv, context: { mode: 'opal' | 'legacy'; suite: string; tags: boolean }) {
@@ -312,7 +346,13 @@ function executeFullFunctional(options: OpalRunnerOptions, cwd: string, baseEnv:
   return componentExitCode || functionalExitCode || 0;
 }
 
-function executeSuite(suite: string, options: OpalRunnerOptions, cwd: string, baseEnv: NodeJS.ProcessEnv): number {
+function executeSuite(
+  suite: string,
+  options: OpalRunnerOptions,
+  cwd: string,
+  baseEnv: NodeJS.ProcessEnv,
+  selection?: ParallelE2eSelection,
+): number {
   const env = { ...baseEnv };
   const mode = normalizeMode(options.mode);
   const browser = resolveBrowser(options.browser);
@@ -321,7 +361,7 @@ function executeSuite(suite: string, options: OpalRunnerOptions, cwd: string, ba
   env.BROWSER_TO_RUN = browser;
   applyRunnerEnv(env, { mode, suite, tags: options.tags });
 
-  if (options.reset === true || (options.reset === null && suite === 'component')) {
+  if (!selection && (options.reset === true || (options.reset === null && suite === 'component'))) {
     resetOutputs(cwd, options.dryRun);
   }
 
@@ -330,9 +370,13 @@ function executeSuite(suite: string, options: OpalRunnerOptions, cwd: string, ba
     return 0;
   }
 
+  if (selection && !options.dryRun) {
+    prepareParallelE2eOutput(config, cwd, selection.weightsFile);
+  }
+
   const parallel = resolveParallelMode(suite, options.parallel);
   const testExitCode = parallel
-    ? runParallelSuite(config, cwd, env, options.passthroughArgs, options.dryRun)
+    ? runParallelSuite(config, cwd, env, options.passthroughArgs, options.dryRun, selection)
     : runSerialSuite(config, cwd, env, options.passthroughArgs, options.dryRun);
 
   if (options.noReports) {
@@ -344,22 +388,62 @@ function executeSuite(suite: string, options: OpalRunnerOptions, cwd: string, ba
     return testExitCode || componentReportExitCode || 0;
   }
 
-  const { hasNdjson, hasXml } = getSuiteArtifacts(config, cwd);
+  const ndjsonFiles = listFiles(path.resolve(cwd, config.cucumberDir), '.ndjson');
+  const xmlFiles = listFiles(path.resolve(cwd, config.junitDir), '.xml');
+  const incomplete =
+    selection && !options.dryRun ? hasIncompleteParallelReports(config, selection, ndjsonFiles, xmlFiles) : false;
   const hasTagFiltering = Boolean(String(env.CYPRESS_TAGS || env.TAGS || '').trim());
 
-  if (!hasXml && !hasNdjson) {
-    if (testExitCode === 0 && hasTagFiltering) {
+  if (!xmlFiles.length && !ndjsonFiles.length) {
+    if (!selection && testExitCode === 0 && hasTagFiltering) {
       console.log(`[run-test-suite] no ${suite} scenarios matched the active tag filter; skipping report generation.`);
       return 0;
     }
 
-    return testExitCode;
+    return testExitCode || Number(incomplete);
   }
 
-  const combineXmlExitCode = hasXml ? mergeJUnitReports(config, cwd, env, options.dryRun) : 0;
-  const cucumberExitCode = hasNdjson ? buildCucumberReports(config, cwd, env, options.dryRun) : 0;
+  const combineXmlExitCode = xmlFiles.length ? mergeJUnitReports(config, cwd, env, options.dryRun, xmlFiles) : 0;
+  const cucumberExitCode = ndjsonFiles.length ? buildCucumberReports(config, cwd, env, options.dryRun) : 0;
 
-  return testExitCode || combineXmlExitCode || cucumberExitCode || 0;
+  return testExitCode || combineXmlExitCode || cucumberExitCode || Number(incomplete);
+}
+
+function prepareParallelE2eOutput(config: SuiteConfig, cwd: string, weightsFile: string): void {
+  const weightsPath = path.resolve(cwd, weightsFile);
+  const outputDirectories = [config.outputRoot, 'runner-results'].map((directory) => path.resolve(cwd, directory));
+  if (outputDirectories.some((directory) => weightsPath === directory || weightsPath.startsWith(directory + path.sep))) {
+    throw new Error('The weights file must be outside the suite output and runner-results directories.');
+  }
+
+  for (const directory of outputDirectories) {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+  fs.mkdirSync(path.dirname(weightsPath), { recursive: true });
+}
+
+function hasIncompleteParallelReports(
+  config: SuiteConfig,
+  selection: ParallelE2eSelection,
+  ndjsonFiles: string[],
+  xmlFiles: string[],
+): boolean {
+  const workers = Math.min(config.threads, selection.specs.length);
+  const junitCount = xmlFiles.filter(isNonEmptyFile).length;
+  const cucumberCount = ndjsonFiles.filter(isNonEmptyFile).length;
+  if (junitCount === selection.specs.length && cucumberCount === workers) {
+    return false;
+  }
+  console.error(
+    `[run-test-suite] Expected ${selection.specs.length} JUnit files and ${workers} Cucumber shards; ` +
+      `found ${junitCount} JUnit files and ${cucumberCount} Cucumber shards.`,
+  );
+  return true;
+}
+
+function isNonEmptyFile(file: string): boolean {
+  const info = fs.statSync(file, { throwIfNoEntry: false });
+  return Boolean(info?.isFile() && info.size);
 }
 
 function getOptionValue(args: string[], optionName: string): string {
@@ -378,13 +462,6 @@ function getOptionValue(args: string[], optionName: string): string {
   return '';
 }
 
-function getSuiteArtifacts(config: SuiteConfig, cwd: string): { hasNdjson: boolean; hasXml: boolean } {
-  return {
-    hasNdjson: listFiles(path.resolve(cwd, config.cucumberDir), '.ndjson').length > 0,
-    hasXml: listFiles(path.resolve(cwd, config.junitDir), '.xml').length > 0,
-  };
-}
-
 function hasOption(args: string[], optionName: string): boolean {
   return args.some((arg) => arg === optionName || arg.startsWith(`${optionName}=`));
 }
@@ -401,11 +478,15 @@ function listFiles(directory: string, extension: string): string[] {
     .sort();
 }
 
-function mergeJUnitReports(config: SuiteConfig, cwd: string, env: NodeJS.ProcessEnv, dryRun: boolean): number {
+function mergeJUnitReports(
+  config: SuiteConfig,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  dryRun: boolean,
+  files: string[],
+): number {
   const excludedFilename = path.basename(config.combinedXmlPath);
-  const xmlFiles = listFiles(path.resolve(cwd, config.junitDir), '.xml').filter(
-    (filePath) => path.basename(filePath) !== excludedFilename,
-  );
+  const xmlFiles = files.filter((filePath) => path.basename(filePath) !== excludedFilename);
 
   if (xmlFiles.length === 0) {
     return 0;
@@ -510,11 +591,7 @@ function runCommand(
     stdio: 'inherit',
   });
 
-  if (typeof result.status === 'number') {
-    return result.status;
-  }
-
-  return result.error ? 1 : 0;
+  return result.status ?? 1;
 }
 
 function runParallelSuite(
@@ -523,12 +600,16 @@ function runParallelSuite(
   env: NodeJS.ProcessEnv,
   passthroughArgs: string[],
   dryRun: boolean,
+  selection?: ParallelE2eSelection,
 ): number {
   const specOverride = getOptionValue(passthroughArgs, '--spec');
   const forwardedArgs = removeOption(passthroughArgs, '--spec');
-  const commandArgs = ['-s', config.leafScript, '-m', 'false', '-t', String(config.threads)];
+  const threads = selection ? Math.min(config.threads, selection.specs.length) : config.threads;
+  const commandArgs = ['-s', config.leafScript, '-m', String(Boolean(selection)), '-t', String(threads)];
 
-  if (specOverride) {
+  if (selection) {
+    commandArgs.push('--spec', ...selection.specs);
+  } else if (specOverride) {
     if (specOverride.includes('*')) {
       commandArgs.push('-d', specOverride);
     } else {
@@ -538,13 +619,14 @@ function runParallelSuite(
     commandArgs.push('-d', config.specPattern);
   }
 
-  if (config.weightsJson) {
-    commandArgs.push('-w', config.weightsJson);
+  const weightsFile = selection?.weightsFile ?? config.weightsJson;
+  if (weightsFile) {
+    commandArgs.push('-w', weightsFile);
   }
 
   if (config.isComponent) {
     commandArgs.push('-p', createComponentParallelReporterConfig(config));
-  } else {
+  } else if (!selection || dryRun) {
     commandArgs.push('-r', 'mocha-junit-reporter', '-o', `mochaFile=${config.junitMochaFile}`);
   }
 
@@ -552,7 +634,26 @@ function runParallelSuite(
     commandArgs.push('-a', forwardedArgs.join(' '));
   }
 
-  return runCommand(resolvePackageBin(cwd, 'cypress-parallel', 'cypress-parallel'), commandArgs, cwd, env, dryRun);
+  const scheduler = resolvePackageBin(cwd, 'cypress-parallel', 'cypress-parallel');
+  if (!selection || dryRun) {
+    return runCommand(scheduler, commandArgs, cwd, env, dryRun);
+  }
+
+  // Supply our own reporter settings so the scheduler does not overwrite the consumer's config.
+  const reporterDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opal-e2e-reporters-'));
+  try {
+    const reporterConfig = path.join(reporterDir, 'reporters.json');
+    fs.writeFileSync(
+      reporterConfig,
+      JSON.stringify({
+        reporterEnabled: 'cypress-parallel/json-stream.reporter.js,mocha-junit-reporter',
+        mochaJunitReporterReporterOptions: { mochaFile: config.junitMochaFile },
+      }),
+    );
+    return runCommand(scheduler, [...commandArgs, '-p', reporterConfig], cwd, env, false);
+  } finally {
+    fs.rmSync(reporterDir, { recursive: true, force: true });
+  }
 }
 
 function runSerialSuite(
